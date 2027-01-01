@@ -67,6 +67,24 @@ struct GeometryChecks {
         cases.append(("Launch: user paused or chose another track -> leave it alone",
                       interrupted.step(elapsed: 2, stopped: false, playingSelection: false, shuffled: false) == .cancelled))
         cases.append(("Launch: Music remains stopped -> report timeout", idle(10.2) == .timedOut))
+        var song = Snapshot(title: "Test", artist: "Test", playing: true, artwork: nil, revision: UUID(), isIdle: false)
+        cases.append(("Library: unknown membership -> disabled", !song.canAdd))
+        song.inLibrary = false
+        cases.append(("Library: verified absent -> enabled", song.canAdd))
+        song.libraryPending = true
+        cases.append(("Library: cloud write pending -> prevent repeat submission", !song.canAdd))
+        song.libraryPending = false
+        song.inLibrary = true
+        cases.append(("Library: already present -> disabled", !song.canAdd))
+        cases.append(("Library: existing song -> allow removal", song.canRemove))
+        song.libraryPending = true
+        cases.append(("Library: removing -> no duplicate request", !song.canRemove && !song.canAdd))
+        let remove = LibraryRequest(revision: current, adding: false)
+        cases.append(("Library: stale checkmark -> keep new song", !remove.accepts(displayed: previous, inLibrary: true, busy: false)))
+        cases.append(("Library: changed membership -> no inversion", !remove.accepts(displayed: current, inLibrary: false, busy: false)))
+        cases.append(("Library: already pending -> reject repeat", !remove.accepts(displayed: current, inLibrary: true, busy: true)))
+        cases.append(("Library: checkmark matches current song -> permit removal", remove.accepts(displayed: current, inLibrary: true, busy: false)))
+        cases.append(("Library: idle -> disabled", !Snapshot.empty.canAdd))
         for (label, ok) in cases { print(ok ? "PASS" : "FAIL", label) }
         if cases.contains(where: { !$0.1 }) { exit(1) }
     }

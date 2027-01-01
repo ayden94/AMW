@@ -73,9 +73,9 @@ final class Hover {
     private var showingCover = false
     private var fadeID: UUID?
     private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
-    private let send: (Transport) -> Void
+    private let send: (Transport, UUID?) -> Void
 
-    init(send: @escaping (Transport) -> Void) {
+    init(send: @escaping (Transport, UUID?) -> Void) {
         self.send = send
         panel.title = "AMW Controls"
         panel.isOpaque = false
@@ -118,7 +118,9 @@ final class Hover {
     }
 
     private func render() {
-        let view = Controls(song: snapshot, send: send, openMusic: { [weak self] in
+        let view = Controls(song: snapshot, send: { [revision = snapshot.revision, send] command in
+            send(command, revision)
+        }, openMusic: { [weak self] in
             self?.hide()
             guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") else {
                 NSSound.beep()

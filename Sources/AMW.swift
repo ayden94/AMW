@@ -4,16 +4,24 @@ import WidgetKit
 @main
 @MainActor
 final class AMW: NSObject, NSApplicationDelegate {
-    private lazy var hover: Hover = Hover { [weak self] in self?.music.refresh($0) }
+    private lazy var hover: Hover = Hover { [weak self] in self?.music.refresh($0, revision: $1) }
     private lazy var music: Music = Music(update: { [weak self] song in
         DispatchQueue.main.async { self?.hover.update(song) }
-    }, onFailure: { code in
+    }, onFailure: { code, action in
         DispatchQueue.main.async {
             let alert = NSAlert()
-            alert.messageText = code == -1728 ? "재생할 노래가 없습니다." : "음악 앱을 제어할 수 없습니다."
-            alert.informativeText = code == -1743 || code == -1744
-                ? "시스템 설정 → 개인정보 보호 및 보안 → 자동화에서 AMW의 음악 앱 접근을 허용한 뒤 AMW를 다시 시작하세요."
-                : "음악 앱에서 재생할 곡을 선택해 주세요. (\(code))"
+            if code == -1743 || code == -1744 {
+                alert.messageText = "음악 앱을 제어할 수 없습니다."
+                alert.informativeText = "시스템 설정 → 개인정보 보호 및 보안 → 자동화에서 AMW의 음악 앱 접근을 허용한 뒤 AMW를 다시 시작하세요."
+            } else if action == .add || action == .remove {
+                alert.messageText = "보관함 변경을 확인할 수 없습니다."
+                alert.informativeText = code == -10006
+                    ? "같은 곡을 하나로 특정할 수 없거나 보호된 로컬 파일입니다. 음악 앱에서 직접 확인하세요."
+                    : "음악 앱에서 이 곡의 보관함 상태를 확인해 주세요. (\(code))"
+            } else {
+                alert.messageText = code == -1728 ? "재생할 노래가 없습니다." : "음악 앱을 제어할 수 없습니다."
+                alert.informativeText = "음악 앱에서 재생할 곡을 선택해 주세요. (\(code))"
+            }
             alert.runModal()
         }
     })

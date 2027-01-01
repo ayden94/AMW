@@ -19,6 +19,12 @@ struct Snapshot: Codable {
     let artwork: Data?
     var revision: UUID?
     var isIdle: Bool
+    var shuffle: Bool?
+    var inLibrary: Bool?
+    var libraryPending: Bool? = nil
+    var canChangeLibrary: Bool { !isIdle && libraryPending != true && inLibrary != nil && revision != nil }
+    var canAdd: Bool { canChangeLibrary && inLibrary == false }
+    var canRemove: Bool { canChangeLibrary && inLibrary == true }
     static let empty = Snapshot(title: "Apple Music", artist: "보관함 임의 재생", playing: false,
                                 artwork: nil, isIdle: true)
     static let standby = Bundle.main.image(forResource: "Standby")
