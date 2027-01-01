@@ -1,24 +1,37 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-umask 077
+umask 022
+mode="${1:-install}"
+if [[ "$mode" != install && "$mode" != --dmg ]]; then
+    echo "Usage: bash install.sh [--dmg]" >&2
+    exit 2
+fi
+if [[ "$(uname -m)" != arm64 ]]; then
+    echo 'AMW는 Apple Silicon 맥에서만 빌드할 수 있습니다.' >&2
+    exit 1
+fi
+version=$(bash Tools/version.sh)
 bundle=io.github.ayden94.AMW
 dest="$HOME/Applications/AMW.app"
-app="$PWD/.build/AMW.app"
+mkdir -p .build
+build=$(mktemp -d "$PWD/.build/package.XXXXXXXX")
+trap 'rm -rf "$build"' EXIT
+app="$build/AMW.app"
 widget="$app/Contents/PlugIns/AlbumWidget.appex"
 if [[ -e "$dest" ]] && [[ "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "$bundle" ]]; then
     echo "Another application exists at $dest" >&2
     exit 1
 fi
-if pgrep -x AMW >/dev/null; then
-    echo '메뉴 막대의 레코드 아이콘에서 AMW를 종료한 후 다시 실행하세요.' >&2
+if [[ "$mode" == install ]] && pgrep -x AMW >/dev/null; then
+    echo 'Finder에서 AMW를 다시 열어 ‘AMW 종료’를 선택한 후 다시 실행하세요.' >&2
     exit 1
 fi
-mkdir -p .build/AMW.iconset "$app/Contents/MacOS" "$app/Contents/Resources" "$widget/Contents/MacOS" "$widget/Contents/Resources"
-swift -warnings-as-errors Tools/Icon.swift .build/AMW.iconset
-iconutil -c icns .build/AMW.iconset -o "$app/Contents/Resources/AMW.icns"
+mkdir -p "$build/AMW.iconset" "$app/Contents/MacOS" "$app/Contents/Resources" "$widget/Contents/MacOS" "$widget/Contents/Resources"
+swift -warnings-as-errors Tools/Icon.swift "$build/AMW.iconset"
+iconutil -c icns "$build/AMW.iconset" -o "$app/Contents/Resources/AMW.icns"
 for target in "$app" "$widget"; do
-    cp .build/Standby.png "$target/Contents/Resources/Standby.png"
+    cp "$build/Standby.png" "$target/Contents/Resources/Standby.png"
 done
 metadata() {
     local file="$1/Contents/Info.plist"
@@ -28,8 +41,9 @@ metadata() {
     plutil -insert CFBundleName -string AMW "$file"
     plutil -insert CFBundleDisplayName -string AMW "$file"
     plutil -insert CFBundlePackageType -string "$4" "$file"
-    plutil -insert CFBundleVersion -string '2' "$file"
-    plutil -insert CFBundleShortVersionString -string '0.2.0' "$file"
+    # Versions 0.1 and 0.2 used build numbers 1 and 2.
+    plutil -insert CFBundleVersion -string "$((3 + ${version%%.*})).${version#*.}" "$file"
+    plutil -insert CFBundleShortVersionString -string "$version" "$file"
     plutil -insert LSMinimumSystemVersion -string '15.0' "$file"
 }
 metadata "$app" AMW "$bundle" APPL
@@ -41,13 +55,22 @@ plutil -insert NSAppleEventsUsageDescription -string 'AMW가 현재 앨범을 �
 plutil -insert CFBundleURLTypes -json '[{"CFBundleURLName":"AMW","CFBundleURLSchemes":["amw-widget"]}]' "$plist"
 plutil -insert NSExtension -dictionary "$widget/Contents/Info.plist"
 plutil -insert NSExtension.NSExtensionPointIdentifier -string com.apple.widgetkit-extension "$widget/Contents/Info.plist"
-flags=(-warnings-as-errors -parse-as-library -target "$(uname -m)-apple-macosx15.0" -O)
+flags=(-warnings-as-errors -parse-as-library -target arm64-apple-macosx15.0 -O)
 swiftc "${flags[@]}" -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
     Sources/{Shared,AlbumWidget}.swift -o "$widget/Contents/MacOS/AlbumWidget"
 swiftc "${flags[@]}" Sources/{Shared,AMW,Controls,Hover,Music}.swift -o "$app/Contents/MacOS/AMW"
 codesign -fs - --entitlements Widget.entitlements "$widget"
 codesign -fs - "$app"
 codesign --verify --strict --deep "$app"
+if [[ "$mode" == --dmg ]]; then
+    staging="$build/image"
+    mkdir "$staging"
+    mv "$app" "$staging/AMW.app"
+    ln -s /Applications "$staging/Applications"
+    hdiutil create -ov -fs HFS+ -format UDZO -volname AMW -srcfolder "$staging" \
+        "$PWD/.build/AMW-$version-arm64.dmg"
+    exit 0
+fi
 mkdir -p "$HOME/Applications"
 # macOS can keep the previous extension process alive across an in-place upgrade.
 executable="$dest/Contents/PlugIns/AlbumWidget.appex/Contents/MacOS/AlbumWidget"
