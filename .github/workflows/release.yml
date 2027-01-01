@@ -41,6 +41,7 @@ jobs:
         run: |
           bash install.sh --dmg
           bash Tools/check-dmg.sh
+          bash Tools/check-appearance.sh
       - name: Sign merged release and appcast
         if: github.event.action == 'closed' && github.event.pull_request.merged && github.ref == 'refs/heads/main'
         env:
