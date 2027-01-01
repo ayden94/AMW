@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 022
 mode="${1:-install}"
-if [[ "$mode" != install && "$mode" != --dmg ]]; then
-    echo "Usage: bash install.sh [--dmg]" >&2
+if [[ "$mode" != install && "$mode" != --dmg && "$mode" != --check ]]; then
+    echo "Usage: bash install.sh [--dmg|--check]" >&2
     exit 2
 fi
 if [[ "$(uname -m)" != arm64 ]]; then
@@ -20,7 +20,7 @@ build=$(mktemp -d "$PWD/.build/package.XXXXXXXX")
 trap 'rm -rf "$build"' EXIT
 app="$build/AMW.app"
 widget="$app/Contents/PlugIns/AlbumWidget.appex"
-if [[ -e "$dest" ]] && [[ "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "$bundle" ]]; then
+if [[ "$mode" == install && -e "$dest" ]] && [[ "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" != "$bundle" ]]; then
     echo "Another application exists at $dest" >&2
     exit 1
 fi
@@ -39,10 +39,6 @@ framework="$app/Contents/Frameworks/Sparkle.framework"
 mkdir -p "$app/Contents/Frameworks"
 ditto --arch arm64 "$sparkle/Sparkle.framework" "$framework"
 cp "$sparkle/LICENSE" "$app/Contents/Resources/Sparkle-LICENSE"
-for item in "$framework"/Versions/B/XPCServices/*.xpc "$framework/Versions/B/Updater.app" \
-            "$framework/Versions/B/Autoupdate" "$framework"; do
-    codesign -fs - --preserve-metadata=identifier,entitlements,flags "$item"
-done
 metadata() {
     local file="$1/Contents/Info.plist"
     plutil -create xml1 "$file"
@@ -78,6 +74,14 @@ swiftc "${flags[@]}" -application-extension -Xlinker -e -Xlinker _NSExtensionMai
     Sources/{Shared,AlbumWidget}.swift -o "$widget/Contents/MacOS/AlbumWidget"
 swiftc "${flags[@]}" -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
     Sources/{Shared,AMW,Controls,Hover,Music,Settings}.swift -o "$app/Contents/MacOS/AMW"
+if [[ "$mode" == --check ]]; then
+    echo "AMW $version: app and widget compiled"
+    exit 0
+fi
+for item in "$framework"/Versions/B/XPCServices/*.xpc "$framework/Versions/B/Updater.app" \
+            "$framework/Versions/B/Autoupdate" "$framework"; do
+    codesign -fs - --preserve-metadata=identifier,entitlements,flags "$item"
+done
 codesign -fs - --entitlements Widget.entitlements "$widget"
 codesign -fs - "$app"
 codesign --verify --strict --deep "$app"
