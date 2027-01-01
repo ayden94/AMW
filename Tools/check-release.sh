@@ -4,13 +4,13 @@ cd "$(dirname "$0")/.."
 version=$(bash Tools/version.sh)
 changes=$(mktemp)
 trap 'rm -f "$changes"' EXIT
-# Compare the PR's simulated merge to its base. For merged releases, validate
-# the PR file from GitHub, not base.sha (which may already equal the merge).
+# The event can retain an old base SHA. The synthetic merge's first parent
+# is the exact base used to construct the tree being checked.
 if [[ "$PR_ACTION" == closed ]]; then
     [[ "$MERGED_NOTE" == "Releases/$version.md" ]]
     printf 'A\0%s\0' "$MERGED_NOTE" > "$changes"
 else
-    git diff --no-renames --name-status -z "$BASE_SHA" "${GITHUB_SHA:-HEAD}" -- > "$changes"
+    git diff --no-renames --name-status -z "${GITHUB_SHA}^1" "$GITHUB_SHA" -- > "$changes"
 fi
 kind=docs
 count=0
