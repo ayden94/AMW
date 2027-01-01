@@ -37,11 +37,18 @@ final class AMW: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let recovery = WidgetRecovery.current
+        let retiring = recovery.retireStaleWidgets()
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(refresh),
             name: .init("com.apple.Music.playerInfo"), object: nil, suspensionBehavior: .deliverImmediately)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(supplied(_:)),
             name: Snapshot.supplied, object: nil, suspensionBehavior: .deliverImmediately)
         refresh()
+        if !retiring.isEmpty {
+            recovery.waitForExit(retiring) {
+                WidgetCenter.shared.reloadTimelines(ofKind: Snapshot.kind)
+            }
+        }
         Timer.scheduledTimer(timeInterval: 3, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
         Timer.scheduledTimer(timeInterval: 0.08, target: self, selector: #selector(checkPointer), userInfo: nil, repeats: true)
         settings.start()
