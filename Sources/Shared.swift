@@ -1,5 +1,22 @@
 import AppKit
 
+enum IconFinish: String, CaseIterable, Identifiable, Codable {
+    case silver, red, blue
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .silver: return "흑백"
+        case .red: return "흑빨"
+        case .blue: return "흑청"
+        }
+    }
+    static let preference = "iconFinish"
+    static var current: Self {
+        Self(rawValue: UserDefaults.standard.string(forKey: preference) ?? "") ?? .silver
+    }
+    var icon: NSImage? { Bundle.main.image(forResource: "Icon-\(rawValue)") }
+}
+
 struct Snapshot: Codable {
     static let kind = "AMW"
     static let supplied = Notification.Name("io.github.ayden94.AMW.timelineSupplied")
@@ -27,11 +44,11 @@ struct Snapshot: Codable {
     var canRemove: Bool { canChangeLibrary && inLibrary == true }
     static let empty = Snapshot(title: "Apple Music", artist: "보관함 임의 재생", playing: false,
                                 artwork: nil, isIdle: true)
-    static let standby = Bundle.main.image(forResource: "Standby")
-        ?? NSImage(systemSymbolName: "opticaldisc.fill", accessibilityDescription: "AMW")
-        ?? NSImage(size: .init(width: 1, height: 1))
+    var finish: IconFinish?
     var cover: NSImage {
         if let artwork, let image = NSImage(data: artwork) { return image }
-        return Self.standby
+        return Bundle.main.image(forResource: "Standby-\((finish ?? .silver).rawValue)")
+            ?? NSImage(systemSymbolName: "opticaldisc.fill", accessibilityDescription: "AMW")
+            ?? NSImage(size: .init(width: 1, height: 1))
     }
 }

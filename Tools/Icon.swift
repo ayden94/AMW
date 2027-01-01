@@ -1,7 +1,18 @@
 import AppKit
 
 // Draw at native resolution for every icon size, including the menu-bar-scale artwork.
-func render(_ size: Int, to url: URL, standby: Bool = false) throws {
+enum Finish: String, CaseIterable {
+    case silver, red, blue
+    var colors: [Int] {
+        switch self {
+        case .silver: return [0xffffff, 0xdfdfdf, 0x8b8b8b, 0x484848]
+        case .red: return [0xff9689, 0xff4855, 0xdf1738, 0x780717]
+        case .blue: return [0x96e3ff, 0x4c9bff, 0x2155de, 0x0b1c79]
+        }
+    }
+}
+
+func render(_ size: Int, to url: URL, standby: Bool = false, finish: Finish = .silver) throws {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size,
         pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
         isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32),
@@ -37,7 +48,7 @@ func render(_ size: Int, to url: URL, standby: Bool = false) throws {
     NSGraphicsContext.restoreGraphicsState()
     NSGradient(colors: [color(0x303030), color(0x131313), color(0x010101)])?.draw(in: tile, angle: -70)
     if !standby { stroke(tile, color(0xffffff, 0.22), 5) }
-    NSGradient(colors: [color(0xffffff), color(0xdfdfdf), color(0x8b8b8b), color(0x484848)])?
+    NSGradient(colors: finish.colors.map { color($0) })?
         .draw(in: disc(338), angle: -55)
     stroke(disc(336), color(0xffffff, 0.6), 4)
     if size >= 64 {
@@ -74,7 +85,11 @@ func render(_ size: Int, to url: URL, standby: Bool = false) throws {
 }
 
 let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-try render(512, to: directory.deletingLastPathComponent().appendingPathComponent("Standby.png"), standby: true)
+for finish in Finish.allCases {
+    let base = directory.deletingLastPathComponent()
+    try render(512, to: base.appendingPathComponent("Standby-\(finish.rawValue).png"), standby: true, finish: finish)
+    try render(1024, to: base.appendingPathComponent("Icon-\(finish.rawValue).png"), finish: finish)
+}
 for points in [16, 32, 128, 256, 512] {
     for factor in [1, 2] {
         let name = "icon_\(points)x\(points)" + (factor == 2 ? "@2x" : "") + ".png"

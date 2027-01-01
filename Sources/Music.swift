@@ -68,6 +68,7 @@ final class Music {
     private let logger = Logger(subsystem: "io.github.ayden94.AMW", category: "Playback")
     private var previous: Track?
     private var image: Data?
+    private var finish: IconFinish?
     private var revision = UUID()
     private var artworkAttempts = 0
     private var authorizationDenied = false
@@ -219,11 +220,13 @@ final class Music {
 
     private func publish() throws {
         let track = try read()
+        let selected = IconFinish.current
+        let iconChanged = selected != finish
         let changed = track.id != previous?.id || track.title != previous?.title || track.artist != previous?.artist
         if changed { artworkAttempts = 0 }
         let shouldFetch = track != .idle && (changed || image == nil) && artworkAttempts < 4
         let checkLibrary = track != .idle && (changed || pending != nil || -libraryChecked.timeIntervalSinceNow >= 12)
-        guard track != previous || shouldFetch || checkLibrary else { return }
+        guard track != previous || shouldFetch || checkLibrary || iconChanged else { return }
         var bytes = changed ? nil : image
         if shouldFetch {
             artworkAttempts += 1
@@ -241,18 +244,19 @@ final class Music {
             guard try read() == track else { return }
             libraryChecked = .now
         }
-        guard track != previous || bytes != image || membership != inLibrary else { return }
-        let redraw = previous == nil || changed || bytes != image
+        guard track != previous || bytes != image || membership != inLibrary || iconChanged else { return }
+        let redraw = previous == nil || changed || bytes != image || (iconChanged && bytes == nil)
         if redraw { revision = UUID() }
         if changed || pending?.adding == inLibrary { pending = nil }
         let snapshot = Snapshot(title: track.title, artist: track.artist, playing: track.playing,
                                 artwork: bytes, revision: revision, isIdle: track == .idle,
-                                shuffle: track.shuffle, inLibrary: inLibrary, libraryPending: pending != nil)
+                                shuffle: track.shuffle, inLibrary: inLibrary, libraryPending: pending != nil, finish: selected)
         let directory = Snapshot.file.deletingLastPathComponent()
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
                                                 attributes: [.posixPermissions: 0o700])
         try PropertyListEncoder().encode(snapshot).write(to: Snapshot.file, options: .atomic)
         previous = track
+        finish = selected
         membership = inLibrary
         image = bytes
         update(snapshot)
@@ -350,7 +354,8 @@ final class Music {
 
     private func updateLibraryProgress(_ track: Track, busy: Bool) {
         update(Snapshot(title: track.title, artist: track.artist, playing: track.playing, artwork: image,
-                        revision: revision, isIdle: false, shuffle: track.shuffle, inLibrary: membership, libraryPending: busy))
+                        revision: revision, isIdle: false, shuffle: track.shuffle, inLibrary: membership,
+                        libraryPending: busy, finish: finish))
     }
 }
 
