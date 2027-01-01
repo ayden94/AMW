@@ -1,6 +1,15 @@
 import SwiftUI
 import AppKit
 
+struct AlbumMask: Shape {
+    func path(in rect: CGRect) -> Path {
+        let corner = rect.width * 0.17
+        // Compensate for the antialiased edge of the separate desktop window.
+        return RoundedRectangle(cornerRadius: corner, style: .continuous)
+            .path(in: rect.insetBy(dx: -0.125, dy: -0.125))
+    }
+}
+
 struct Controls: View {
     let song: Snapshot
     let send: (Transport) -> Void
@@ -8,7 +17,6 @@ struct Controls: View {
     var body: some View {
         GeometryReader { proxy in
             let edge = proxy.size.width
-            let shape = RoundedRectangle(cornerRadius: edge * 0.17, style: .continuous)
             ZStack {
                 if let bytes = song.artwork, let image = NSImage(data: bytes) {
                     let cover = Image(nsImage: image).resizable().scaledToFill()
@@ -43,11 +51,7 @@ struct Controls: View {
                 .frame(width: edge, height: edge)
             }
             .frame(width: edge, height: edge)
-            .clipShape(shape)
-            .overlay(shape.strokeBorder(
-                LinearGradient(colors: [.white.opacity(0.62), .white.opacity(0.12), .white.opacity(0.36)],
-                               startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
-                .allowsHitTesting(false))
+            .clipShape(AlbumMask())
             .environment(\.colorScheme, .dark)
         }
     }

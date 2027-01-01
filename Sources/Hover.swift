@@ -108,7 +108,7 @@ final class Hover {
         panel.alphaValue = 1
         let cover = Image(nsImage: image).resizable().scaledToFill()
             .frame(width: panel.frame.width, height: panel.frame.height)
-            .clipShape(RoundedRectangle(cornerRadius: panel.frame.width * 0.17, style: .continuous))
+            .clipShape(AlbumMask())
         panel.contentView = NSHostingView(rootView: cover)
         Logger().notice("AMW cover handoff")
     }
