@@ -8,7 +8,6 @@ final class SettingsWindow: NSObject, ObservableObject, SPUUpdaterDelegate, SPUS
     @Published private(set) var updateStatus = "업데이트 확인 전"
     @Published private(set) var available: String?
     @Published private(set) var automatic = false
-    @Published private(set) var iconError: String?
     let installed = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
     private let changed: () -> Void
     private lazy var controller = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
@@ -21,7 +20,7 @@ final class SettingsWindow: NSObject, ObservableObject, SPUUpdaterDelegate, SPUS
     func start() {
         controller.startUpdater()
         automatic = controller.updater.automaticallyChecksForUpdates
-        if finish != .silver { apply(finish) }
+        NSApp.applicationIconImage = finish.icon
         if automatic && !controller.updater.sessionInProgress {
             updateStatus = "새 버전 확인 중…"
             controller.updater.checkForUpdateInformation()
@@ -46,10 +45,8 @@ final class SettingsWindow: NSObject, ObservableObject, SPUUpdaterDelegate, SPUS
     }
 
     func apply(_ choice: IconFinish) {
-        guard let icon = choice.icon else { iconError = "아이콘을 불러오지 못했습니다."; return }
-        let ok = NSWorkspace.shared.setIcon(choice == .silver ? nil : icon,
-                                           forFile: Bundle.main.bundlePath, options: [])
-        iconError = ok ? nil : "Finder 아이콘을 변경하지 못했습니다. 앱 폴더의 쓰기 권한을 확인하세요."
+        // Finder custom icons mutate the installed bundle and can unregister its widget.
+        guard choice != finish, let icon = choice.icon else { return }
         NSApp.applicationIconImage = icon
         finish = choice
         UserDefaults.standard.set(choice.rawValue, forKey: IconFinish.preference)
@@ -130,7 +127,7 @@ private struct SettingsView: View {
 
             GroupBox {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("앱 아이콘").fontWeight(.semibold)
+                    Text("앱 아이콘 및 대기 화면").fontWeight(.semibold)
                     HStack(spacing: 10) {
                         ForEach(IconFinish.allCases) { item in
                             Button { model.apply(item) } label: {
@@ -154,7 +151,6 @@ private struct SettingsView: View {
                             .accessibilityAddTraits(item == model.finish ? .isSelected : [])
                         }
                     }
-                    if let message = model.iconError { Text(message).foregroundStyle(.red).font(.caption) }
                 }.padding(10)
             }
 
