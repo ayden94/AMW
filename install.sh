@@ -73,7 +73,7 @@ flags=(-warnings-as-errors -parse-as-library -target arm64-apple-macosx15.0 -O)
 swiftc "${flags[@]}" -application-extension -Xlinker -e -Xlinker _NSExtensionMain \
     Sources/{Shared,AlbumWidget}.swift -o "$widget/Contents/MacOS/AlbumWidget"
 swiftc "${flags[@]}" -F "$sparkle" -framework Sparkle -Xlinker -rpath -Xlinker @executable_path/../Frameworks \
-    Sources/{Shared,AMW,Controls,Hover,Music,Settings}.swift -o "$app/Contents/MacOS/AMW"
+    Sources/{Shared,AMW,Controls,Hover,Music,Settings,WidgetRecovery}.swift -o "$app/Contents/MacOS/AMW"
 if [[ "$mode" == --check ]]; then
     echo "AMW $version: app and widget compiled"
     exit 0
