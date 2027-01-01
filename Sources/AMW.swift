@@ -25,7 +25,7 @@ final class AMW: NSObject, NSApplicationDelegate {
             alert.runModal()
         }
     })
-    private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+    private var showingOptions = false
 
     static func main() {
         let app = NSApplication.shared
@@ -36,17 +36,6 @@ final class AMW: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        status.button?.image = NSImage(systemSymbolName: "opticaldisc", accessibilityDescription: "AMW")
-        status.button?.toolTip = "AMW · Apple Music Widget"
-        let menu = NSMenu()
-        for (index, label) in ["이전 곡", "재생 / 일시정지", "다음 곡"].enumerated() {
-            let item = menu.addItem(withTitle: label, action: #selector(transport(_:)), keyEquivalent: "")
-            item.tag = index
-            item.target = self
-        }
-        menu.addItem(.separator())
-        menu.addItem(withTitle: "AMW 종료", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
-        status.menu = menu
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(refresh),
             name: .init("com.apple.Music.playerInfo"), object: nil, suspensionBehavior: .deliverImmediately)
         DistributedNotificationCenter.default().addObserver(self, selector: #selector(supplied(_:)),
@@ -54,6 +43,20 @@ final class AMW: NSObject, NSApplicationDelegate {
         refresh()
         Timer.scheduledTimer(timeInterval: 3, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
         Timer.scheduledTimer(timeInterval: 0.08, target: self, selector: #selector(checkPointer), userInfo: nil, repeats: true)
+    }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        guard !showingOptions else { return false }
+        showingOptions = true
+        defer { showingOptions = false }
+        let alert = NSAlert()
+        alert.messageText = "AMW가 실행 중입니다"
+        alert.informativeText = "바탕화면을 우클릭해 ‘위젯 편집’에서 AMW를 추가하세요. 커버를 한 번 클릭하면 마우스를 올려 음악을 제어할 수 있습니다.\n\nAMW를 종료해도 음악은 계속 재생됩니다."
+        alert.addButton(withTitle: "계속 사용")
+        alert.addButton(withTitle: "AMW 종료")
+        sender.activate()
+        if alert.runModal() == .alertSecondButtonReturn { sender.terminate(nil) }
+        return false
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
@@ -71,8 +74,5 @@ final class AMW: NSObject, NSApplicationDelegate {
     @objc private func supplied(_ event: Notification) {
         guard let text = event.object as? String, let revision = UUID(uuidString: text) else { return }
         hover.supplied(revision)
-    }
-    @objc private func transport(_ sender: NSMenuItem) {
-        music.refresh(Transport.allCases[sender.tag])
     }
 }
