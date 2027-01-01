@@ -74,13 +74,11 @@ Apple Silicon 맥에 Apple Command Line Tools와 macOS 15 이상 SDK가 필요�
 ```sh
 bash install.sh --dmg
 bash Tools/check-dmg.sh
-bash Tools/check-appearance.sh
-swiftc -warnings-as-errors -parse-as-library Sources/{Shared,Music,Controls,Hover}.swift Tests/Geometry.swift -o .build/check-geometry
-.build/check-geometry
+bash Tools/test.sh
 ```
 
 `--dmg`는 `.build/`에 설치 파일만 만듭니다. `bash install.sh`는 현재 사용자 폴더에 직접 설치하므로 기존 공용 설치본과 함께 사용하지 마세요.
 
-새 버전은 `release/vX.Y.Z` 브랜치에 `Releases/X.Y.Z.md`를 하나 추가하고 `main` 대상으로 PR을 엽니다. 파일명이 버전이고 본문은 릴리스 노트입니다. 머지 후 GitHub Actions가 해당 커밋으로 DMG를 만들고, 저장소 전용 키로 DMG와 업데이트 피드에 서명합니다. 두 파일이 모두 검증돼야 릴리스가 공개됩니다. 소스 ZIP과 tar.gz는 같은 태그에서 받을 수 있습니다. 일반 PR은 릴리스를 만들지 않습니다.
+먼저 코드 PR을 `main`에 머지하고, `release/vX.Y.Z` 브랜치에서 `Releases/X.Y.Z.md` 한 파일만 추가해 버전 PR을 엽니다. 머지하면 GitHub Actions가 DMG와 업데이트 피드를 만들고 서명을 확인한 뒤 릴리스를 공개합니다. 자세한 절차는 [기여 및 배포 안내](CONTRIBUTING.md)를 참고하세요.
 
 </details>
