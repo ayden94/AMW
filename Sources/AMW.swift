@@ -25,7 +25,8 @@ final class AMW: NSObject, NSApplicationDelegate {
             alert.runModal()
         }
     })
-    private var showingOptions = false
+    private lazy var settings = SettingsWindow { [weak self] in self?.refresh() }
+    private var widgetLaunch = false
 
     static func main() {
         let app = NSApplication.shared
@@ -43,24 +44,20 @@ final class AMW: NSObject, NSApplicationDelegate {
         refresh()
         Timer.scheduledTimer(timeInterval: 3, target: self, selector: #selector(refresh), userInfo: nil, repeats: true)
         Timer.scheduledTimer(timeInterval: 0.08, target: self, selector: #selector(checkPointer), userInfo: nil, repeats: true)
+        settings.start()
+        let event = NSAppleEventManager.shared().currentAppleEvent
+        let background = event?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+        if !widgetLaunch && !background { settings.show() }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        guard !showingOptions else { return false }
-        showingOptions = true
-        defer { showingOptions = false }
-        let alert = NSAlert()
-        alert.messageText = "AMW가 실행 중입니다"
-        alert.informativeText = "바탕화면을 우클릭해 ‘위젯 편집’에서 AMW를 추가하세요. 커버를 한 번 클릭하면 마우스를 올려 음악을 제어할 수 있습니다.\n\nAMW를 종료해도 음악은 계속 재생됩니다."
-        alert.addButton(withTitle: "계속 사용")
-        alert.addButton(withTitle: "AMW 종료")
-        sender.activate()
-        if alert.runModal() == .alertSecondButtonReturn { sender.terminate(nil) }
+        settings.show()
         return false
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
         if urls.contains(where: { $0.scheme == "amw-widget" && $0.host == "connect" }) {
+            widgetLaunch = true
             hover.inspect(connecting: true)
             refresh()
         }

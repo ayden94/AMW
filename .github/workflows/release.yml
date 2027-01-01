@@ -41,11 +41,17 @@ jobs:
         run: |
           bash install.sh --dmg
           bash Tools/check-dmg.sh
+      - name: Sign merged release and appcast
+        if: github.event.action == 'closed' && github.event.pull_request.merged && github.ref == 'refs/heads/main'
+        env:
+          SIGNING_KEY: ${{ secrets.AMW_SPARKLE_PRIVATE_KEY }}
+        run: bash Tools/sign-release.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: AMW-${{ steps.release.outputs.version }}-arm64
           path: |
             .build/AMW-${{ steps.release.outputs.version }}-arm64.dmg
+            .build/appcast.xml
             Releases/${{ steps.release.outputs.version }}.md
           include-hidden-files: true
           if-no-files-found: error
@@ -96,8 +102,10 @@ jobs:
             }
             const name = `AMW-${version}-arm64.dmg`
             const body = fs.readFileSync(`Releases/${version}.md`, 'utf8')
-            const data = fs.readFileSync(`.build/${name}`)
-            if (!body.trim() || !data.length) { throw new Error('Missing release content') }
+            const assets = [name, 'appcast.xml'].map(filename => ({
+              filename, data: fs.readFileSync(`.build/${filename}`)
+            }))
+            if (!body.trim() || assets.some(file => !file.data.length)) { throw new Error('Missing release content') }
             const api = github.rest.repos
             const existing = await github.paginate(api.listReleases, { ...repo, per_page: 100 })
             let release = existing.find(item => item.tag_name === tag)
@@ -105,7 +113,7 @@ jobs:
               .catch(error => { if (error.status === 404) { return null } throw error })
             if (ref && ref.data.object.sha !== sha) { throw new Error('Tag points to a different commit') }
             if (release && !release.draft) {
-              if (!ref || !release.assets.some(asset => asset.name === name && asset.state === 'uploaded')) {
+              if (!ref || !assets.every(file => release.assets.some(asset => asset.name === file.filename && asset.state === 'uploaded'))) {
                 throw new Error('Published release is incomplete')
               }
               core.info(`Already published: ${release.html_url}`)
@@ -116,12 +124,15 @@ jobs:
               release = (await api.createRelease({ ...repo, tag_name: tag, target_commitish: sha,
                 name: `AMW ${tag}`, draft: true, body })).data
             }
-            const draftAsset = release.assets.find(asset => asset.name === name)
-            if (draftAsset) { await api.deleteReleaseAsset({ ...repo, asset_id: draftAsset.id }) }
-            const uploaded = await api.uploadReleaseAsset({ ...repo, release_id: release.id, name, data,
-              headers: { 'content-type': 'application/x-apple-diskimage', 'content-length': data.length } })
-            if (uploaded.data.state !== 'uploaded' || uploaded.data.size !== data.length) {
-              throw new Error('Incomplete DMG upload')
+            for (const { filename, data } of assets) {
+              const draftAsset = release.assets.find(asset => asset.name === filename)
+              if (draftAsset) { await api.deleteReleaseAsset({ ...repo, asset_id: draftAsset.id }) }
+              const type = filename.endsWith('.xml') ? 'application/xml' : 'application/x-apple-diskimage'
+              const uploaded = await api.uploadReleaseAsset({ ...repo, release_id: release.id, name: filename, data,
+                headers: { 'content-type': type, 'content-length': data.length } })
+              if (uploaded.data.state !== 'uploaded' || uploaded.data.size !== data.length) {
+                throw new Error(`Incomplete ${filename} upload`)
+              }
             }
             const result = await api.updateRelease({ ...repo, release_id: release.id, draft: false, body })
             core.info(result.data.html_url)
