@@ -48,7 +48,6 @@ jobs:
       - name: Classify changes
         id: release
         env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_ACTION: ${{ github.event.action }}
           MERGED_NOTE: ${{ steps.merged.outputs.note }}
         run: bash Tools/check-release.sh
