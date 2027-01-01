@@ -31,7 +31,7 @@ struct WidgetBounds {
 
     // WindowServer uses top-left coordinates and includes the widget's 8 pt shadow inset.
     static func locate(at point: CGPoint, windows: [[String: Any]], screenTop: CGFloat,
-                       owner: Int, dock: Int?, panel: Int, connected: Int?, connecting: Bool) -> WidgetBounds? {
+                       owner: Int, panel: Int, hit: Int, connected: Int?, connecting: Bool) -> WidgetBounds? {
         let cursor = CGPoint(x: point.x, y: screenTop - point.y)
         for row in windows {
             guard let id = row[kCGWindowNumber as String] as? Int, id != panel,
@@ -41,16 +41,17 @@ struct WidgetBounds {
             else { continue }
             let layer = row[kCGWindowLayer as String] as? Int ?? 0
             let pid = row[kCGWindowOwnerPID as String] as? Int
-            // The Dock can own a screen-sized transparent surface above desktop widgets.
-            if let dock, pid == dock && layer > 0 { continue }
+            // Screen capture and Dock effects can cover the display without receiving clicks.
+            // Keep ordinary windows as occluders, even when AppKit reports no hit.
+            if layer > 0 && pid != owner && id != hit { continue }
             if pid != owner {
                 if layer >= 0 { return nil }
                 continue
             }
-            if layer > 0 { continue }
+            if layer > 0 && id != connected && !(connecting && id == hit) { continue }
             guard abs(rect.width - rect.height) < 1, (140...260).contains(rect.width) else { return nil }
             let title = row[kCGWindowName as String] as? String
-            guard title == "AMW" || (title?.isEmpty != false && (id == connected || connecting)) else { return nil }
+            guard title == "AMW" || (title?.isEmpty != false && (id == connected || connecting)) else { continue }
             let frame = CGRect(x: rect.minX, y: screenTop - rect.maxY, width: rect.width, height: rect.height)
                 .insetBy(dx: 8, dy: 8)
             return frame.contains(point) ? WidgetBounds(id: id, frame: frame) : nil
@@ -65,12 +66,12 @@ final class Hover {
                                 backing: .buffered, defer: false)
     private var connected: Int?
     private var host: NSRunningApplication?
-    private var dock: NSRunningApplication?
     private var lastPoint: CGPoint?
     private var lastInspection = Date.distantPast
     private var snapshot = Snapshot.empty
     private var handoff = CoverHandoff()
     private var showingCover = false
+    private var fadeID: UUID?
     private var uptime: TimeInterval { ProcessInfo.processInfo.systemUptime }
     private let send: (Transport) -> Void
 
@@ -91,7 +92,7 @@ final class Hover {
     func update(_ song: Snapshot) {
         snapshot = song
         if let id = song.revision { handoff.publish(id, now: uptime) }
-        if panel.isVisible {
+        if panel.isVisible && fadeID == nil {
             if showingCover { displayCover() } else { draw() }
         }
     }
@@ -102,21 +103,37 @@ final class Hover {
     }
 
     private func displayCover() {
-        guard let bytes = snapshot.artwork, let image = NSImage(data: bytes) else { hide(); return }
+        fadeID = nil
         showingCover = true
         panel.ignoresMouseEvents = true
-        panel.alphaValue = 1
-        let cover = Image(nsImage: image).resizable().scaledToFill()
-            .frame(width: panel.frame.width, height: panel.frame.height)
-            .clipShape(AlbumMask())
-        panel.contentView = NSHostingView(rootView: cover)
+        render()
         Logger().notice("AMW cover handoff")
     }
 
     private func draw() {
+        fadeID = nil
         showingCover = false
         panel.ignoresMouseEvents = false
-        panel.contentView = NSHostingView(rootView: Controls(song: snapshot, send: send))
+        render()
+    }
+
+    private func render() {
+        let view = Controls(song: snapshot, send: send, openMusic: { [weak self] in
+            self?.hide()
+            guard let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: "com.apple.Music") else {
+                NSSound.beep()
+                return
+            }
+            NSWorkspace.shared.openApplication(at: url, configuration: .init()) { _, error in
+                if let error { Logger().error("Music launch failed: \(error.localizedDescription)") }
+                else { Logger().notice("AMW opened Music") }
+            }
+        }, showsControls: !showingCover)
+        if let hosting = panel.contentView as? NSHostingView<Controls> {
+            hosting.rootView = view
+        } else {
+            panel.contentView = NSHostingView(rootView: view)
+        }
     }
 
     func inspect(connecting: Bool = false) {
@@ -132,34 +149,46 @@ final class Hover {
         lastPoint = point
         if host?.isTerminated != false {
             host = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first
-            connected = nil
-        }
-        if dock?.isTerminated != false {
-            dock = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.dock").first
+            connected = host.flatMap { app in
+                guard let launched = app.launchDate,
+                      UserDefaults.standard.object(forKey: "hostLaunch") as? Date == launched else { return nil }
+                return UserDefaults.standard.object(forKey: "widgetWindow") as? Int
+            }
         }
         guard let host, let screen = NSScreen.screens.first,
               let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
         else { hide(); return }
         func locate(_ position: CGPoint) -> WidgetBounds? {
-            WidgetBounds.locate(at: position, windows: windows, screenTop: screen.frame.maxY,
-                owner: Int(host.processIdentifier), dock: dock.map { Int($0.processIdentifier) },
-                panel: panel.windowNumber, connected: connected, connecting: connecting)
+            let hit = NSWindow.windowNumber(at: position, belowWindowWithWindowNumber: 0)
+            if connecting { Logger().notice("AMW widget click received, hit=\(hit, privacy: .public)") }
+            return WidgetBounds.locate(at: position, windows: windows, screenTop: screen.frame.maxY,
+                owner: Int(host.processIdentifier), panel: panel.windowNumber, hit: hit,
+                connected: connected, connecting: connecting)
         }
         guard let widget = locate(point) else {
             let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
-            if panel.isVisible, !panel.frame.contains(point), handoff.needsCover(now: uptime),
+            if panel.isVisible, !panel.frame.contains(point),
                let underlying = locate(center), underlying.id == connected, underlying.frame == panel.frame {
-                if !showingCover { displayCover() }
+                if handoff.needsCover(now: uptime) {
+                    if !showingCover && fadeID == nil { displayCover() }
+                } else { fadeOut() }
             } else { hide() }
             return
         }
-        connected = widget.id
+        if connected != widget.id {
+            connected = widget.id
+            Logger().notice("AMW widget linked: \(widget.id, privacy: .public)")
+            UserDefaults.standard.set(host.launchDate, forKey: "hostLaunch")
+            UserDefaults.standard.set(widget.id, forKey: "widgetWindow")
+        }
         if panel.frame != widget.frame { panel.setFrame(widget.frame, display: true) }
-        if panel.isVisible && showingCover { draw() }
-        if !panel.isVisible {
+        if !panel.isVisible || showingCover || fadeID != nil {
+            let entering = !panel.isVisible
             draw()
-            panel.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
-            panel.orderFrontRegardless()
+            if entering {
+                panel.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
+                panel.orderFrontRegardless()
+            }
             NSAnimationContext.runAnimationGroup { context in
                 context.duration = 0.16
                 panel.animator().alphaValue = 1
@@ -168,7 +197,25 @@ final class Hover {
         }
     }
 
+    private func fadeOut() {
+        guard fadeID == nil else { return }
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { hide(); return }
+        let id = UUID()
+        fadeID = id
+        panel.ignoresMouseEvents = true
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.22
+            panel.animator().alphaValue = 0
+        } completionHandler: { [weak self] in
+            Task { @MainActor in
+                guard let self, self.fadeID == id else { return }
+                self.hide()
+            }
+        }
+    }
+
     private func hide() {
+        fadeID = nil
         showingCover = false
         panel.ignoresMouseEvents = false
         if panel.isVisible { panel.orderOut(nil) }

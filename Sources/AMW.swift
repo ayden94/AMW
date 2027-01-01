@@ -10,7 +10,7 @@ final class AMW: NSObject, NSApplicationDelegate {
     }, onFailure: { code in
         DispatchQueue.main.async {
             let alert = NSAlert()
-            alert.messageText = "음악 앱을 제어할 수 없습니다."
+            alert.messageText = code == -1728 ? "재생할 노래가 없습니다." : "음악 앱을 제어할 수 없습니다."
             alert.informativeText = code == -1743 || code == -1744
                 ? "시스템 설정 → 개인정보 보호 및 보안 → 자동화에서 AMW의 음악 앱 접근을 허용한 뒤 AMW를 다시 시작하세요."
                 : "음악 앱에서 재생할 곡을 선택해 주세요. (\(code))"
@@ -18,7 +18,6 @@ final class AMW: NSObject, NSApplicationDelegate {
         }
     })
     private let status = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-    private var pendingConnection = false
 
     static func main() {
         let app = NSApplication.shared
@@ -50,15 +49,14 @@ final class AMW: NSObject, NSApplicationDelegate {
     }
 
     func application(_ application: NSApplication, open urls: [URL]) {
-        if urls.contains(where: { $0.absoluteString == "amw-widget://connect" }) {
-            pendingConnection = true
+        if urls.contains(where: { $0.scheme == "amw-widget" && $0.host == "connect" }) {
+            hover.inspect(connecting: true)
             refresh()
         }
     }
 
     @objc private func checkPointer() {
-        hover.inspect(connecting: pendingConnection)
-        pendingConnection = false
+        hover.inspect()
     }
 
     @objc private func refresh() { music.refresh() }

@@ -1,4 +1,4 @@
-import Foundation
+import AppKit
 
 struct Snapshot: Codable {
     static let kind = "AMW"
@@ -18,5 +18,14 @@ struct Snapshot: Codable {
     let playing: Bool
     let artwork: Data?
     var revision: UUID?
-    static let empty = Snapshot(title: "Apple Music", artist: "AMW", playing: false, artwork: nil)
+    var isIdle: Bool
+    static let empty = Snapshot(title: "Apple Music", artist: "보관함 임의 재생", playing: false,
+                                artwork: nil, isIdle: true)
+    static let standby = Bundle.main.image(forResource: "Standby")
+        ?? NSImage(systemSymbolName: "opticaldisc.fill", accessibilityDescription: "AMW")
+        ?? NSImage(size: .init(width: 1, height: 1))
+    var cover: NSImage {
+        if let artwork, let image = NSImage(data: artwork) { return image }
+        return Self.standby
+    }
 }

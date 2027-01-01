@@ -14,9 +14,12 @@ if pgrep -x AMW >/dev/null; then
     echo '메뉴 막대의 레코드 아이콘에서 AMW를 종료한 후 다시 실행하세요.' >&2
     exit 1
 fi
-mkdir -p .build/AMW.iconset "$app/Contents/MacOS" "$app/Contents/Resources" "$widget/Contents/MacOS"
+mkdir -p .build/AMW.iconset "$app/Contents/MacOS" "$app/Contents/Resources" "$widget/Contents/MacOS" "$widget/Contents/Resources"
 swift -warnings-as-errors Tools/Icon.swift .build/AMW.iconset
 iconutil -c icns .build/AMW.iconset -o "$app/Contents/Resources/AMW.icns"
+for target in "$app" "$widget"; do
+    cp .build/Standby.png "$target/Contents/Resources/Standby.png"
+done
 metadata() {
     local file="$1/Contents/Info.plist"
     plutil -create xml1 "$file"
@@ -25,8 +28,8 @@ metadata() {
     plutil -insert CFBundleName -string AMW "$file"
     plutil -insert CFBundleDisplayName -string AMW "$file"
     plutil -insert CFBundlePackageType -string "$4" "$file"
-    plutil -insert CFBundleVersion -string '1' "$file"
-    plutil -insert CFBundleShortVersionString -string '0.1.0' "$file"
+    plutil -insert CFBundleVersion -string '2' "$file"
+    plutil -insert CFBundleShortVersionString -string '0.2.0' "$file"
     plutil -insert LSMinimumSystemVersion -string '15.0' "$file"
 }
 metadata "$app" AMW "$bundle" APPL

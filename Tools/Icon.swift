@@ -1,7 +1,7 @@
 import AppKit
 
 // Draw at native resolution for every icon size, including the menu-bar-scale artwork.
-func render(_ size: Int, to url: URL) throws {
+func render(_ size: Int, to url: URL, standby: Bool = false) throws {
     guard let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: size,
         pixelsHigh: size, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
         isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 32),
@@ -23,8 +23,9 @@ func render(_ size: Int, to url: URL) throws {
         path.lineWidth = width
         path.stroke()
     }
-    let tile = NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824),
-                            xRadius: 190, yRadius: 190)
+    let tile = standby ? NSBezierPath(rect: NSRect(x: 0, y: 0, width: 1024, height: 1024))
+        : NSBezierPath(roundedRect: NSRect(x: 100, y: 100, width: 824, height: 824),
+                       xRadius: 190, yRadius: 190)
     NSGraphicsContext.saveGraphicsState()
     let shadow = NSShadow()
     shadow.shadowOffset = NSSize(width: 0, height: -15)
@@ -34,14 +35,14 @@ func render(_ size: Int, to url: URL) throws {
     NSColor.black.setFill()
     tile.fill()
     NSGraphicsContext.restoreGraphicsState()
-    NSGradient(colors: [color(0x532035), color(0x200e22), color(0x0d0b19)])?.draw(in: tile, angle: -70)
-    stroke(tile, color(0xffffff, 0.22), 5)
-    NSGradient(colors: [color(0xff9868), color(0xff4859), color(0xd90958), color(0x780633)])?
+    NSGradient(colors: [color(0x303030), color(0x131313), color(0x010101)])?.draw(in: tile, angle: -70)
+    if !standby { stroke(tile, color(0xffffff, 0.22), 5) }
+    NSGradient(colors: [color(0xffffff), color(0xdfdfdf), color(0x8b8b8b), color(0x484848)])?
         .draw(in: disc(338), angle: -55)
-    stroke(disc(336), color(0xffb9a6, 0.6), 4)
+    stroke(disc(336), color(0xffffff, 0.6), 4)
     if size >= 64 {
         for radius in stride(from: 185, through: 326, by: 8) {
-            stroke(disc(CGFloat(radius)), color(0x450020, 0.25), 3)
+            stroke(disc(CGFloat(radius)), color(0x000000, 0.25), 3)
         }
     }
     disc(333).addClip()
@@ -53,26 +54,27 @@ func render(_ size: Int, to url: URL) throws {
             ray.appendArc(withCenter: NSPoint(x: 512, y: 512), radius: 338,
                           startAngle: start, endAngle: start + 0.7)
             ray.close()
-            color(0xffebcb, 0.27 * pow(1 - abs(Double(index)) / 50, 1.4)).setFill()
+            color(0xffffff, 0.42 * pow(1 - abs(Double(index)) / 50, 1.4)).setFill()
             ray.fill()
         }
     }
-    NSGradient(colors: [color(0x580f2e), color(0x1b091e)])?.draw(in: disc(171), angle: -70)
-    stroke(disc(171), color(0xffdda9, 0.66), 4)
+    NSGradient(colors: [color(0x303030), color(0x020202)])?.draw(in: disc(171), angle: -70)
+    stroke(disc(171), color(0xffffff, 0.66), 4)
     let play = NSBezierPath()
     play.move(to: NSPoint(x: 464, y: 592))
     play.line(to: NSPoint(x: 595, y: 512))
     play.line(to: NSPoint(x: 464, y: 432))
     play.close()
     play.lineJoinStyle = .round
-    color(0xfff6e8).setFill()
+    color(0xffffff).setFill()
     play.fill()
-    stroke(play, color(0xfff6e8), 30)
+    stroke(play, color(0xffffff), 30)
     guard let png = bitmap.representation(using: .png, properties: [:]) else { throw CocoaError(.fileWriteUnknown) }
     try png.write(to: url)
 }
 
 let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
+try render(512, to: directory.deletingLastPathComponent().appendingPathComponent("Standby.png"), standby: true)
 for points in [16, 32, 128, 256, 512] {
     for factor in [1, 2] {
         let name = "icon_\(points)x\(points)" + (factor == 2 ? "@2x" : "") + ".png"

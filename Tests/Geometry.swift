@@ -15,14 +15,25 @@ struct GeometryChecks {
         let dock = window(3, owner: 9, layer: 20, bounds: screen)
         let editor = window(4, owner: 10, layer: 0, bounds: screen)
         let unnamed = window(5, owner: 8, layer: -2147483601, bounds: widget)
-        func locate(_ rows: [[String: Any]], linked: Int? = nil, click: Bool = false) -> CGRect? {
+        let recorder = window(11, owner: 14, layer: 24, bounds: screen)
+        let recordingOutline = window(12, owner: 15, layer: 1498, bounds: screen)
+        func locate(_ rows: [[String: Any]], linked: Int? = nil, click: Bool = false, hit: Int = 0) -> CGRect? {
             WidgetBounds.locate(at: CGPoint(x: 480, y: 950), windows: rows, screenTop: 1440,
-                                owner: 8, dock: 9, panel: 7, connected: linked, connecting: click)?.frame
+                                owner: 8, panel: 7, hit: hit, connected: linked, connecting: click)?.frame
         }
         let expected = CGRect(x: 403, y: 870, width: 164, height: 164)
         var cases: [(String, Bool)] = [
             ("Hover: desktop Dock effect -> exact cover frame", locate([dock, cover]) == expected),
             ("Hover: foreground editor -> no panel", locate([editor, cover]) == nil),
+            ("Recording: pass-through outline -> show controls", locate([recordingOutline, recorder, dock, cover]) == expected),
+            ("Recording: lingering capture layer -> show controls", locate([recorder, dock, cover]) == expected),
+            ("Recording: editor still in front -> no panel", locate([recorder, editor, cover]) == nil),
+            ("Recording: interactive capture toolbar -> no panel", locate([recorder, cover], hit: 11) == nil),
+            ("Launch: AppKit hits widget before linking -> show controls", locate([dock, cover], hit: 2) == expected),
+            ("Recording: AppKit hits widget through overlays -> show controls",
+             locate([recordingOutline, recorder, dock, cover], hit: 2) == expected),
+            ("Launch: redacted title on first click -> connect",
+             locate([dock, unnamed], click: true, hit: 5) == expected),
             ("Hover: unknown widget -> no panel", locate([unnamed]) == nil),
             ("Hover: widget clicked without title -> connected", locate([unnamed], click: true) == expected),
             ("Hover: previously connected widget -> controls", locate([unnamed], linked: 5) == expected),
@@ -41,6 +52,21 @@ struct GeometryChecks {
         cases.append(("Handoff: pause on same cover -> release after transition", !handoff.needsCover(now: 3.5)))
         handoff.publish(UUID(), now: 4)
         cases.append(("Handoff: widget removed -> never leave a permanent panel", !handoff.needsCover(now: 10)))
+        var launch = PlaybackStart()
+        func idle(_ time: TimeInterval) -> PlaybackStart.Step {
+            launch.step(elapsed: time, stopped: true, playingSelection: false, shuffled: false)
+        }
+        cases.append(("Launch: Music accepted but still stopped -> wait", idle(0.3) == .wait))
+        cases.append(("Launch: first request lost -> replay same selection", idle(1.6) == .replaySelection))
+        cases.append(("Launch: slow loading -> do not keep restarting", idle(2.5) == .wait))
+        cases.append(("Launch: new queue resets shuffle -> enable on new queue",
+                      launch.step(elapsed: 3, stopped: false, playingSelection: true, shuffled: false) == .enableShuffle))
+        cases.append(("Launch: selected song playing with shuffle -> finish",
+                      launch.step(elapsed: 3.2, stopped: false, playingSelection: true, shuffled: true) == .done))
+        var interrupted = PlaybackStart()
+        cases.append(("Launch: user paused or chose another track -> leave it alone",
+                      interrupted.step(elapsed: 2, stopped: false, playingSelection: false, shuffled: false) == .cancelled))
+        cases.append(("Launch: Music remains stopped -> report timeout", idle(10.2) == .timedOut))
         for (label, ok) in cases { print(ok ? "PASS" : "FAIL", label) }
         if cases.contains(where: { !$0.1 }) { exit(1) }
     }

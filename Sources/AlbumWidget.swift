@@ -42,16 +42,12 @@ struct AlbumWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: Snapshot.kind, provider: AlbumProvider()) { entry in
             let song = entry.snapshot
-            ZStack {
-                if let bytes = song.artwork, let cover = NSImage(data: bytes) {
-                    Image(nsImage: cover).resizable()
-                        .widgetAccentedRenderingMode(.fullColor)
-                        .scaledToFill()
-                        .contentTransition(.identity)
-                } else {
-                    LinearGradient(colors: [.pink, .black], startPoint: .topLeading, endPoint: .bottomTrailing)
-                    Image(systemName: "opticaldisc.fill").font(.system(size: 62)).foregroundStyle(.white)
-                }
+            Group {
+                let image = Image(nsImage: song.cover).resizable()
+                    .widgetAccentedRenderingMode(.fullColor)
+                    .scaledToFill()
+                    .contentTransition(.identity)
+                if song.artwork == nil { image.unredacted() } else { image }
             }
             .accessibilityElement(children: .ignore)
             .transaction { $0.animation = nil }
