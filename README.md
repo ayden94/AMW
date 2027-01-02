@@ -6,7 +6,7 @@
 
 **Apple Silicon 전용 · macOS 15 이상.** Xcode, 개발자 계정, 터미널은 필요 없습니다.
 
-1. [GitHub Releases](https://github.com/ayden94/AMW/releases/latest)에서 `AMW-버전-arm64.dmg`를 다운로드하세요. 비공개 저장소에 접근할 수 있는 계정으로 로그인해야 합니다.
+1. [GitHub Releases](https://github.com/ayden94/AMW/releases/latest)에서 `AMW-버전-arm64.dmg`를 다운로드하세요. `Source code`는 설치 파일이 아닙니다.
 2. DMG를 열고 **AMW를 Applications(응용 프로그램) 폴더로 드래그**하세요. DMG를 추출한 다음 응용 프로그램에서 AMW를 실행하세요.
 3. 음악 앱 제어 요청이 뜨면 허용하세요. AMW는 별도 창이나 메뉴 막대 아이콘 없이 실행됩니다.
 4. 바탕화면 우클릭 → **위젯 편집 → AMW**를 추가하고 커버를 한 번 클릭하세요. 위젯을 옮기거나 우클릭하려면 **⌥ Option**을 누른 채 조작하세요.
@@ -38,11 +38,9 @@
 
 소스 빌드에는 Apple Silicon 맥과 macOS 15 이상 SDK가 포함된 Command Line Tools가 필요합니다. `bash install.sh`는 현재 사용자에게 설치하고, `bash install.sh --dmg`는 설치하지 않고 `.build/`에 DMG만 만듭니다.
 
-릴리스마다 `release/v0.3.1`처럼 브랜치를 만들고 `Releases/0.3.1.md`에 사용자에게 보여 줄 변경 내역을 작성하세요. 버전은 파일명에서 자동으로 가져옵니다. 기존 파일은 수정하지 않습니다.
+배포할 변경이 있다면 코드 PR에 [Changeset 한 파일](CONTRIBUTING.md)을 포함하세요. `main`에 머지하면 Actions가 `changeset-release/main` 브랜치와 릴리스 PR을 만들거나 갱신합니다.
 
-- `main` 대상 PR에서 버전·테스트·앱 서명·DMG를 검사합니다. 릴리스 PR의 제목은 `release: v0.3.1`처럼 작성합니다.
-- 이 저장소의 `release/v…` PR을 `main`에 머지하면 해당 커밋으로 DMG를 다시 빌드합니다. GitHub Release에 변경 내역, DMG, 소스 아카이브(zip·tar.gz)가 제공됩니다. 일반 PR 및 머지하지 않고 닫은 PR은 배포하지 않습니다.
-- 발행 도중 실패하면 같은 Actions 실행을 다시 실행하세요. 다른 커밋의 태그를 이동하거나 이미 발행한 릴리스를 덮어쓰지 않습니다.
+릴리스 PR의 버전과 [변경 내역](CHANGELOG.md)을 확인하고 머지하면 해당 커밋으로 Apple Silicon용 DMG를 빌드합니다. GitHub Releases에서 DMG, Sparkle 업데이트 피드(`appcast.xml`), 소스 코드(ZIP·tar.gz)를 받을 수 있습니다.
 
 ```sh
 mkdir -p .build

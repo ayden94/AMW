@@ -15,12 +15,9 @@ jobs:
       github.event.action != 'closed' ||
       (github.event.pull_request.merged &&
        github.event.pull_request.head.repo.full_name == github.repository &&
-       github.ref == 'refs/heads/main' && startsWith(github.head_ref, 'release/v'))
+       github.ref == 'refs/heads/main' && github.head_ref == 'changeset-release/main')
     runs-on: ubuntu-24.04
     timeout-minutes: 5
-    permissions:
-      contents: read
-      pull-requests: read
     outputs:
       kind: ${{ steps.release.outputs.kind }}
       version: ${{ steps.release.outputs.version }}
@@ -30,30 +27,27 @@ jobs:
           ref: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - name: Confirm merged PR only added one note
-        if: github.event.action == 'closed'
-        id: merged
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
-          script: |
-            const pr = context.payload.pull_request
-            const { data } = await github.rest.pulls.listFiles({
-              ...context.repo, pull_number: pr.number, per_page: 2
-            })
-            if (data.length !== 1 || data[0].status !== 'added' ||
-                !/^Releases\/\d+\.\d+\.\d+\.md$/.test(data[0].filename)) {
-              throw new Error('Release PRs must add exactly one release note and nothing else.')
-            }
-            core.setOutput('note', data[0].filename)
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - if: github.head_ref == 'changeset-release/main'
+        run: bun install --frozen-lockfile --ignore-scripts
       - name: Classify changes
         id: release
         env:
           PR_ACTION: ${{ github.event.action }}
-          MERGED_NOTE: ${{ steps.merged.outputs.note }}
+          PR_COMMITS: ${{ github.event.pull_request.commits }}
+          MERGE_SHA: ${{ github.event.action == 'closed' && github.event.pull_request.merge_commit_sha || github.sha }}
         run: bash Tools/check-release.sh
-      - name: Test PR routing
+      - name: Validate changesets and test PR routing
         if: steps.release.outputs.kind == 'code'
-        run: bash Tests/ci-scope.sh
+        run: |
+          bun install --frozen-lockfile --ignore-scripts
+          bun run changeset status --since "$GITHUB_SHA^1" --allow-no-changes
+          bash Tests/ci-scope.sh
       - name: Check documentation links and local assets
         if: steps.release.outputs.kind == 'docs'
         uses: lycheeverse/lychee-action@e7477775783ea5526144ba13e8db5eec57747ce8 # v2.9.0
@@ -96,6 +90,7 @@ jobs:
           bash install.sh --dmg
           bash Tools/check-dmg.sh
           bash Tools/test.sh
+          bash Tools/release-notes.sh > .build/release-notes.md
       - name: Sign merged release and appcast
         env:
           SIGNING_KEY: ${{ secrets.AMW_SPARKLE_PRIVATE_KEY }}
@@ -106,7 +101,7 @@ jobs:
           path: |
             .build/AMW-${{ needs.classify.outputs.version }}-arm64.dmg
             .build/appcast.xml
-            Releases/${{ needs.classify.outputs.version }}.md
+            .build/release-notes.md
           include-hidden-files: true
           if-no-files-found: error
           retention-days: 7
@@ -118,15 +113,15 @@ jobs:
     if: >-
       github.event.action == 'closed' && github.event.pull_request.merged &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.ref == 'refs/heads/main' && startsWith(github.head_ref, 'release/v')
+      github.ref == 'refs/heads/main' && github.head_ref == 'changeset-release/main' &&
+      needs.classify.outputs.kind == 'release'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     concurrency:
-      group: amw-release-${{ needs.classify.outputs.version }}
+      group: amw-release
       cancel-in-progress: false
     permissions:
       contents: write
-      pull-requests: read
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -141,23 +136,14 @@ jobs:
             const { VERSION: version, MERGE_SHA: sha } = process.env
             const tag = `v${version}`
             if (!/^\d+\.\d+\.\d+$/.test(version) || !/^[0-9a-f]{40}$/.test(sha) ||
-                context.payload.pull_request.head.ref !== `release/${tag}`) {
+                context.payload.pull_request.head.ref !== 'changeset-release/main') {
               throw new Error('Invalid release metadata')
             }
             const repo = context.repo
-            // On close the base ref can already point to the merge, so use the PR's own file list.
-            const files = await github.paginate(github.rest.pulls.listFiles, {
-              ...repo, pull_number: context.payload.pull_request.number, per_page: 100
-            })
-            const notes = files.filter(file => file.filename.startsWith('Releases/') ||
-              file.previous_filename?.startsWith('Releases/'))
-            if (notes.length !== 1 || notes[0].status !== 'added' || notes[0].filename !== `Releases/${version}.md`) {
-              throw new Error('Expected exactly one new release note')
-            }
             const name = `AMW-${version}-arm64.dmg`
-            const body = fs.readFileSync(`Releases/${version}.md`, 'utf8')
+            const body = fs.readFileSync('release-notes.md', 'utf8')
             const assets = [name, 'appcast.xml'].map(filename => ({
-              filename, data: fs.readFileSync(`.build/${filename}`)
+              filename, data: fs.readFileSync(filename)
             }))
             if (!body.trim() || assets.some(file => !file.data.length)) { throw new Error('Missing release content') }
             const api = github.rest.repos

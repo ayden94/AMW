@@ -2,40 +2,62 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 version=$(bash Tools/version.sh)
-changes=$(mktemp)
-trap 'rm -f "$changes"' EXIT
-# The event can retain an old base SHA. The synthetic merge's first parent
-# is the exact base used to construct the tree being checked.
-if [[ "$PR_ACTION" == closed ]]; then
-    [[ "$MERGED_NOTE" == "Releases/$version.md" ]]
-    printf 'A\0%s\0' "$MERGED_NOTE" > "$changes"
-else
-    git diff --no-renames --name-status -z "${GITHUB_SHA}^1" "$GITHUB_SHA" -- > "$changes"
-fi
-kind=docs
-count=0
-while IFS= read -r -d '' status && IFS= read -r -d '' file; do
-    count=$((count + 1))
-    case "$file" in
-        Releases/*)
-            if [[ "$status" != A || "$file" != "Releases/$version.md" || "$GITHUB_HEAD_REF" != "release/v$version" ]]; then
-                echo "릴리스 노트는 release/v$version 브랜치에서 새 버전 파일만 추가할 수 있습니다." >&2
-                exit 1
-            fi
-            kind=release
-            ;;
-        README.md|LICENSE|LICENSE.md|CONTRIBUTING.md|CHANGELOG.md|Docs/*.md|Docs/*.png|Docs/*.jpg|Docs/*.webp|Docs/*.svg)
-            ;;
-        *) kind=code ;;
-    esac
-done < "$changes"
-if [[ "$GITHUB_HEAD_REF" == release/* ]]; then
-    if [[ "$kind" != release || "$count" != 1 || "$GITHUB_HEAD_REF" != "release/v$version" ]]; then
-        echo "버전 PR에는 Releases/$version.md 하나만 추가하세요. 코드 변경은 별도 PR로 먼저 머지하세요." >&2
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+sha=${MERGE_SHA:-$GITHUB_SHA}
+# The first parent is the actual base, even if main advanced after the PR opened.
+base=$(git rev-parse "$sha^1")
+if [[ "$GITHUB_HEAD_REF" == changeset-release/main ]]; then
+    # A single generated commit keeps the same base for rebase, squash and merge.
+    if [[ "$PR_COMMITS" != 1 ]]; then
+        echo "릴리스 PR에는 Changesets가 만든 커밋 하나만 허용됩니다." >&2
         exit 1
     fi
-elif [[ "$PR_ACTION" == closed ]]; then
-    exit 1
+    git clone --quiet --local --no-checkout . "$tmp/expected"
+    git -C "$tmp/expected" checkout --quiet --detach "$base"
+    ln -s "$PWD/node_modules" "$tmp/expected/node_modules"
+    (
+        cd "$tmp/expected"
+        previous=$(bash Tools/version.sh)
+        node node_modules/@changesets/cli/bin.js version
+        if [[ "$version" == "$previous" ]]; then
+            echo "릴리스 PR에는 새 AMW 버전이 필요합니다." >&2
+            exit 1
+        fi
+        # Compare the entire tree, not just the names of the edited files.
+        git diff --exit-code "$sha" --
+    )
+    bash Tools/release-notes.sh >/dev/null
+    kind=release
+else
+    if [[ "$PR_ACTION" == closed || "$GITHUB_HEAD_REF" == release/* ]]; then
+        echo "배포는 changeset-release/main PR에서만 가능합니다." >&2
+        exit 1
+    fi
+    kind=docs
+    git diff --no-renames --name-only -z "$base" "$sha" -- > "$tmp/changes"
+    while IFS= read -r -d '' file; do
+        case "$file" in
+            Releases/*)
+                echo "이전 릴리스는 수정하지 말고 .changeset/에 변경 내역을 추가하세요." >&2
+                exit 1
+                ;;
+            CHANGELOG.md|package.json)
+                # The initial migration adds both files at the last released version.
+                if git cat-file -e "$base:package.json" 2>/dev/null; then
+                    previous=$(git show "$base:package.json" | jq -er .version)
+                    if [[ "$file" == CHANGELOG.md || "$version" != "$previous" ]]; then
+                        echo "버전과 CHANGELOG.md는 Changesets가 갱신합니다." >&2
+                        exit 1
+                    fi
+                fi
+                kind=code
+                ;;
+            README.md|LICENSE|LICENSE.md|CONTRIBUTING.md|Docs/*.md|Docs/*.png|Docs/*.jpg|Docs/*.webp|Docs/*.svg)
+                ;;
+            *) kind=code ;;
+        esac
+    done < "$tmp/changes"
 fi
 printf 'kind=%s\nversion=%s\n' "$kind" "$version" >> "$GITHUB_OUTPUT"
-echo "AMW $version · $kind ($count files)"
+echo "AMW $version · $kind"
