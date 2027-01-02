@@ -17,19 +17,32 @@ enum IconFinish: String, CaseIterable, Identifiable, Codable {
     var icon: NSImage? { Bundle.main.image(forResource: "Icon-\(rawValue)") }
 }
 
+struct SnapshotStore {
+    let file: URL
+
+    // Foundation returns the extension's sandbox home. Resolve the account home for
+    // the single read-only directory declared in Widget.entitlements.
+    static let current: SnapshotStore = {
+        let home = getpwuid(getuid())?.pointee.pw_dir.map { URL(fileURLWithPath: String(cString: $0)) }
+            ?? FileManager.default.homeDirectoryForCurrentUser
+        return SnapshotStore(file: home.appendingPathComponent("Library/Application Support/AMW/current.plist"))
+    }()
+
+    func load() throws -> Snapshot {
+        try PropertyListDecoder().decode(Snapshot.self, from: Data(contentsOf: file))
+    }
+
+    func save(_ snapshot: Snapshot) throws {
+        try FileManager.default.createDirectory(at: file.deletingLastPathComponent(),
+                                               withIntermediateDirectories: true,
+                                               attributes: [.posixPermissions: 0o700])
+        try PropertyListEncoder().encode(snapshot).write(to: file, options: .atomic)
+    }
+}
+
 struct Snapshot: Codable {
     static let kind = "AMW"
     static let supplied = Notification.Name("io.github.ayden94.AMW.timelineSupplied")
-    // Foundation returns the extension's sandbox home. Resolve the account home for
-    // the single read-only directory declared in Widget.entitlements.
-    static let file: URL = {
-        guard let home = getpwuid(getuid())?.pointee.pw_dir else {
-            return FileManager.default.homeDirectoryForCurrentUser
-                .appendingPathComponent("Library/Application Support/AMW/current.plist")
-        }
-        return URL(fileURLWithPath: String(cString: home))
-            .appendingPathComponent("Library/Application Support/AMW/current.plist")
-    }()
     let title: String
     let artist: String
     let playing: Bool

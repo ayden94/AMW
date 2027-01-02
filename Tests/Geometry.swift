@@ -19,8 +19,8 @@ struct GeometryChecks {
         let recorder = window(11, owner: 14, layer: 24, bounds: screen)
         let recordingOutline = window(12, owner: 15, layer: 1498, bounds: screen)
         func locate(_ rows: [[String: Any]], linked: Int? = nil, click: Bool = false, hit: Int = 0) -> CGRect? {
-            WidgetBounds.locate(at: CGPoint(x: 480, y: 950), windows: rows, screenTop: 1440,
-                                owner: 8, panel: 7, hit: hit, connected: linked, connecting: click)?.frame
+            WidgetWindows(windows: rows, screenTop: 1440, owner: 8, panel: 7, connected: linked, connecting: click)
+                .locate(at: CGPoint(x: 480, y: 950), hit: hit)?.frame
         }
         let expected = CGRect(x: 403, y: 870, width: 164, height: 164)
         NSApplication.shared.setActivationPolicy(.accessory)
@@ -30,9 +30,8 @@ struct GeometryChecks {
              locate([partial, cover], hit: 2) == expected &&
              panel.level.rawValue > -2147483601 && panel.level < .normal),
             ("Hover: covered part remains with the front window",
-             WidgetBounds.locate(at: CGPoint(x: 540, y: 950), windows: [partial, cover],
-                 screenTop: 1440, owner: 8, panel: panel.windowNumber, hit: 6,
-                 connected: 2, connecting: false) == nil),
+             WidgetWindows(windows: [partial, cover], screenTop: 1440, owner: 8, panel: panel.windowNumber,
+                           connected: 2, connecting: false).locate(at: CGPoint(x: 540, y: 950), hit: 6) == nil),
             ("Hover: desktop Dock effect -> exact cover frame", locate([dock, cover]) == expected),
             ("Hover: foreground editor -> no panel", locate([editor, cover]) == nil),
             ("Recording: pass-through outline -> show controls", locate([recordingOutline, recorder, dock, cover]) == expected),
@@ -49,6 +48,30 @@ struct GeometryChecks {
             ("Hover: previously connected widget -> controls", locate([unnamed], linked: 5) == expected),
             ("Hover: another widget window -> no controls", locate([unnamed], linked: 9) == nil)
         ]
+        func afterExit(_ rows: [[String: Any]], frame: CGRect = expected, linked: Int = 2) -> WidgetWindows.Target {
+            let desktop = WidgetWindows(windows: rows, screenTop: 1440, owner: 8, panel: 7,
+                                        connected: linked, connecting: false)
+            return desktop.target(at: .zero, visibleFrame: frame) { expected.contains($0) ? 2 : 0 }
+        }
+        cases.append(("Hover: same exposed widget -> allow cover handoff", afterExit([cover]) == .pointerExited))
+        cases.append(("Hover: occluded center -> hide immediately", afterExit([editor, cover]) == .unavailable))
+        cases.append(("Hover: moved widget -> no floating cover",
+                      afterExit([cover], frame: expected.offsetBy(dx: 1, dy: 0)) == .unavailable))
+        cases.append(("Hover: different window at same position -> hide",
+                      afterExit([cover], linked: 5) == .unavailable))
+
+        let suite = "AMW.WidgetLinkTests.\(UUID().uuidString)"
+        guard let defaults = UserDefaults(suiteName: suite) else { fatalError("Missing test defaults") }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let launched = Date(timeIntervalSince1970: 100)
+        var link = WidgetLink(defaults: defaults)
+        link.connect(5, launch: launched)
+        var restored = WidgetLink(defaults: defaults)
+        restored.restore(launch: launched)
+        cases.append(("Link: same host launch -> restore redacted window", restored.id == 5))
+        restored.restore(launch: launched.addingTimeInterval(1))
+        cases.append(("Link: host restarted -> forget reused window number", restored.id == nil))
+
         var handoff = CoverHandoff()
         let previous = UUID()
         let current = UUID()

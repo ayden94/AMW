@@ -13,8 +13,7 @@ struct AlbumProvider: TimelineProvider {
 
     func load() -> AlbumEntry {
         do {
-            let bytes = try Data(contentsOf: Snapshot.file)
-            let song = try PropertyListDecoder().decode(Snapshot.self, from: bytes)
+            let song = try SnapshotStore.current.load()
             Logger().notice("AMW snapshot loaded, artwork=\(song.artwork != nil, privacy: .public)")
             return AlbumEntry(snapshot: song)
         } catch {

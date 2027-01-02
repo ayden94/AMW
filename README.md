@@ -42,8 +42,9 @@
 
 릴리스 PR의 버전과 [변경 내역](CHANGELOG.md)을 확인하고 머지하면 해당 커밋으로 Apple Silicon용 DMG를 빌드합니다. GitHub Releases에서 DMG, Sparkle 업데이트 피드(`appcast.xml`), 소스 코드(ZIP·tar.gz)를 받을 수 있습니다.
 
+설치된 앱을 교체하지 않고 앱과 위젯을 빌드한 뒤 회귀 검사를 실행하려면 다음 명령을 사용하세요.
+
 ```sh
-mkdir -p .build
-swiftc -warnings-as-errors -parse-as-library Sources/{Shared,Music,Controls,Hover}.swift Tests/Geometry.swift -o .build/check-geometry
-.build/check-geometry
+bash install.sh --check
+bash Tools/test.sh
 ```
