@@ -2,7 +2,7 @@ import AppKit
 
 @main
 struct GeometryChecks {
-    static func main() {
+    @MainActor static func main() {
         let widget = CGRect(x: 395, y: 398, width: 180, height: 180)
         let screen = CGRect(x: 0, y: 0, width: 2560, height: 1440)
         func window(_ id: Int, owner: Int, layer: Int, bounds: CGRect, title: String? = nil) -> [String: Any] {
@@ -14,6 +14,7 @@ struct GeometryChecks {
         let cover = window(2, owner: 8, layer: -2147483601, bounds: widget, title: "AMW")
         let dock = window(3, owner: 9, layer: 20, bounds: screen)
         let editor = window(4, owner: 10, layer: 0, bounds: screen)
+        let partial = window(6, owner: 10, layer: 0, bounds: CGRect(x: 510, y: 398, width: 400, height: 300))
         let unnamed = window(5, owner: 8, layer: -2147483601, bounds: widget)
         let recorder = window(11, owner: 14, layer: 24, bounds: screen)
         let recordingOutline = window(12, owner: 15, layer: 1498, bounds: screen)
@@ -22,7 +23,16 @@ struct GeometryChecks {
                                 owner: 8, panel: 7, hit: hit, connected: linked, connecting: click)?.frame
         }
         let expected = CGRect(x: 403, y: 870, width: 164, height: 164)
+        NSApplication.shared.setActivationPolicy(.accessory)
+        let panel = Hover.makePanel()
         var cases: [(String, Bool)] = [
+            ("Hover: exposed part still opens controls behind overlapping app",
+             locate([partial, cover], hit: 2) == expected &&
+             panel.level.rawValue > -2147483601 && panel.level < .normal),
+            ("Hover: covered part remains with the front window",
+             WidgetBounds.locate(at: CGPoint(x: 540, y: 950), windows: [partial, cover],
+                 screenTop: 1440, owner: 8, panel: panel.windowNumber, hit: 6,
+                 connected: 2, connecting: false) == nil),
             ("Hover: desktop Dock effect -> exact cover frame", locate([dock, cover]) == expected),
             ("Hover: foreground editor -> no panel", locate([editor, cover]) == nil),
             ("Recording: pass-through outline -> show controls", locate([recordingOutline, recorder, dock, cover]) == expected),

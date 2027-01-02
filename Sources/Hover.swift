@@ -62,8 +62,7 @@ struct WidgetBounds {
 
 @MainActor
 final class Hover {
-    private let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
-                                backing: .buffered, defer: false)
+    private let panel = makePanel()
     private var connected: Int?
     private var host: NSRunningApplication?
     private var lastPoint: CGPoint?
@@ -77,6 +76,13 @@ final class Hover {
 
     init(send: @escaping (Transport, UUID?) -> Void) {
         self.send = send
+    }
+
+    static func makePanel() -> NSPanel {
+        let panel = NSPanel(contentRect: .zero, styleMask: [.borderless, .nonactivatingPanel],
+                            backing: .buffered, defer: false)
+        // Keep controls and the cover handoff above the desktop but below app windows.
+        panel.level = NSWindow.Level(rawValue: NSWindow.Level.normal.rawValue - 1)
         panel.title = "AMW Controls"
         panel.isOpaque = false
         panel.backgroundColor = .clear
@@ -87,6 +93,7 @@ final class Hover {
         panel.isExcludedFromWindowsMenu = true
         panel.isMovable = false
         panel.animationBehavior = .none
+        return panel
     }
 
     func update(_ song: Snapshot) {
