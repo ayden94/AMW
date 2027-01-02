@@ -4,6 +4,8 @@ import Darwin
 @main
 struct IdleWidget {
     static func main() {
+        print("ready")
+        fflush(stdout)
         sleep(30)
     }
 }

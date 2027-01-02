@@ -27,14 +27,31 @@ struct WidgetRecovery {
               info.pbi_uid == getuid(),
               withUnsafeBytes(of: info.pbi_name, { $0.prefix(while: { $0 != 0 }).elementsEqual("AlbumWidget".utf8) })
         else { return nil }
-        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
-        guard proc_pidpath(pid, &path, UInt32(path.count)) > 0 else { return nil }
-        let executable = URL(fileURLWithPath: String(cString: path)).resolvingSymlinksInPath().path
-        let prefix = installationDirectory.resolvingSymlinksInPath().path + "/"
-        guard executable.hasPrefix(prefix),
-              executable.hasSuffix("/AMW.app/Contents/PlugIns/AlbumWidget.appex/Contents/MacOS/AlbumWidget")
+        guard let path = executablePath(pid) else { return nil }
+        // Normalize the cache root, not the potentially unlinked executable.
+        // realpath and proc_pidpath both use /private/var for a /var cache.
+        guard let root = realpath(installationDirectory.path, nil) else { return nil }
+        defer { free(root) }
+        guard path.hasPrefix(String(cString: root) + "/"),
+              path.hasSuffix("/AMW.app/Contents/PlugIns/AlbumWidget.appex/Contents/MacOS/AlbumWidget")
         else { return nil }
-        return Instance(startSeconds: info.pbi_start_tvsec, startMicros: info.pbi_start_tvusec, executable: executable)
+        return Instance(startSeconds: info.pbi_start_tvsec, startMicros: info.pbi_start_tvusec, executable: path)
+    }
+
+    private func executablePath(_ pid: pid_t) -> String? {
+        var path = [CChar](repeating: 0, count: Int(MAXPATHLEN) * 4)
+        if proc_pidpath(pid, &path, UInt32(path.count)) > 0 { return String(cString: path) }
+        // Sparkle may unlink the old bundle before the new host starts. The first
+        // executable mapping still identifies the old image even after unlink.
+        guard errno == ENOENT else { return nil }
+        var region = proc_regionwithpathinfo()
+        let size = Int32(MemoryLayout<proc_regionwithpathinfo>.stride)
+        guard proc_pidinfo(pid, PROC_PIDREGIONPATHINFO, 0, &region, size) == size,
+              region.prp_prinfo.pri_protection & UInt32(VM_PROT_EXECUTE) != 0 else { return nil }
+        return withUnsafeBytes(of: region.prp_vip.vip_path) { buffer in
+            guard let end = buffer.firstIndex(of: 0), end > 0 else { return nil }
+            return String(bytes: buffer[..<end], encoding: .utf8)
+        }
     }
 
     func retireStaleWidgets() -> [pid_t] {
