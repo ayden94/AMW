@@ -2,7 +2,7 @@ import Foundation
 
 @main
 struct WidgetRecoveryChecks {
-    private enum Failure: Error { case unexpectedTarget, wrongRetirement, changedSibling, stillRunning, timedOut }
+    private enum Failure: Error { case startup, unexpectedTarget, wrongRetirement, changedSibling, stillRunning, timedOut }
 
     static func main() throws {
         let fm = FileManager.default
@@ -19,9 +19,12 @@ struct WidgetRecoveryChecks {
             try fm.createDirectory(at: path.deletingLastPathComponent(), withIntermediateDirectories: true)
             try fm.copyItem(at: URL(fileURLWithPath: CommandLine.arguments[1]), to: path)
             let process = Process()
+            let ready = Pipe()
+            process.standardOutput = ready
             process.executableURL = path
             try process.run()
             children.append(process)
+            guard ready.fileHandleForReading.availableData == Data("ready\n".utf8) else { throw Failure.startup }
             return process
         }
 
@@ -34,8 +37,14 @@ struct WidgetRecoveryChecks {
         try fm.moveItem(at: live.appendingPathComponent("AMW.app"),
                         to: staging.appendingPathComponent("previous/copy/AMW.app"))
         let replacement = try launch(live.appendingPathComponent(relative))
+        let deleted = try launch(staging.appendingPathComponent("removed/copy/\(relative)"))
+        try fm.removeItem(at: staging.appendingPathComponent("removed"))
         let retiring = recovery.retireStaleWidgets()
-        guard retiring == [old.processIdentifier] else { throw Failure.wrongRetirement }
+        guard Set(retiring) == [old.processIdentifier, deleted.processIdentifier] else {
+            print("Moved:", old.processIdentifier, "deleted:", deleted.processIdentifier, "matched:", retiring)
+            fflush(stdout)
+            throw Failure.wrongRetirement
+        }
         var finished = false
         recovery.waitForExit(retiring) { finished = true }
         let deadline = Date.now.addingTimeInterval(5)
@@ -43,7 +52,7 @@ struct WidgetRecoveryChecks {
             RunLoop.main.run(until: Date.now.addingTimeInterval(0.02))
         }
         guard finished else { throw Failure.timedOut }
-        guard !old.isRunning else { throw Failure.stillRunning }
+        guard !old.isRunning, !deleted.isRunning else { throw Failure.stillRunning }
         let extra = recovery.retireStaleWidgets()
         guard replacement.isRunning, unrelated.isRunning, similar.isRunning, extra.isEmpty else {
             print("Survivors:", replacement.isRunning, unrelated.isRunning, similar.isRunning, "extra:", extra)
@@ -53,6 +62,6 @@ struct WidgetRecoveryChecks {
             fflush(stdout)
             throw Failure.changedSibling
         }
-        print("PASS: only the old widget retired after bundle replacement; reload ready")
+        print("PASS: moved and deleted old widgets retired; current and unrelated widgets survived")
     }
 }
