@@ -25,46 +25,10 @@ struct CoverHandoff {
     func needsCover(now: TimeInterval) -> Bool { now < releaseAt }
 }
 
-struct WidgetBounds {
-    let id: Int
-    let frame: CGRect
-
-    // WindowServer uses top-left coordinates and includes the widget's 8 pt shadow inset.
-    static func locate(at point: CGPoint, windows: [[String: Any]], screenTop: CGFloat,
-                       owner: Int, panel: Int, hit: Int, connected: Int?, connecting: Bool) -> WidgetBounds? {
-        let cursor = CGPoint(x: point.x, y: screenTop - point.y)
-        for row in windows {
-            guard let id = row[kCGWindowNumber as String] as? Int, id != panel,
-                  let bounds = row[kCGWindowBounds as String] as? NSDictionary,
-                  let rect = CGRect(dictionaryRepresentation: bounds),
-                  rect.contains(cursor), (row[kCGWindowAlpha as String] as? Double ?? 1) > 0
-            else { continue }
-            let layer = row[kCGWindowLayer as String] as? Int ?? 0
-            let pid = row[kCGWindowOwnerPID as String] as? Int
-            // Screen capture and Dock effects can cover the display without receiving clicks.
-            // Keep ordinary windows as occluders, even when AppKit reports no hit.
-            if layer > 0 && pid != owner && id != hit { continue }
-            if pid != owner {
-                if layer >= 0 { return nil }
-                continue
-            }
-            if layer > 0 && id != connected && !(connecting && id == hit) { continue }
-            guard abs(rect.width - rect.height) < 1, (140...260).contains(rect.width) else { return nil }
-            let title = row[kCGWindowName as String] as? String
-            guard title == "AMW" || (title?.isEmpty != false && (id == connected || connecting)) else { continue }
-            let frame = CGRect(x: rect.minX, y: screenTop - rect.maxY, width: rect.width, height: rect.height)
-                .insetBy(dx: 8, dy: 8)
-            return frame.contains(point) ? WidgetBounds(id: id, frame: frame) : nil
-        }
-        return nil
-    }
-}
-
 @MainActor
 final class Hover {
     private let panel = makePanel()
-    private var connected: Int?
-    private var host: NSRunningApplication?
+    private let locator = WidgetLocator()
     private var lastPoint: CGPoint?
     private var lastInspection = Date.distantPast
     private var snapshot = Snapshot.empty
@@ -156,54 +120,32 @@ final class Hover {
         }
         lastInspection = Date()
         lastPoint = point
-        if host?.isTerminated != false {
-            host = NSRunningApplication.runningApplications(withBundleIdentifier: "com.apple.notificationcenterui").first
-            connected = host.flatMap { app in
-                guard let launched = app.launchDate,
-                      UserDefaults.standard.object(forKey: "hostLaunch") as? Date == launched else { return nil }
-                return UserDefaults.standard.object(forKey: "widgetWindow") as? Int
-            }
+        switch locator.target(at: point, panel: panel, connecting: connecting) {
+        case .hovered(let widget):
+            showControls(in: widget.frame)
+        case .pointerExited:
+            if handoff.needsCover(now: uptime) {
+                if !showingCover && fadeID == nil { displayCover() }
+            } else { fadeOut() }
+        case .unavailable:
+            hide()
         }
-        guard let host, let screen = NSScreen.screens.first,
-              let windows = CGWindowListCopyWindowInfo(.optionOnScreenOnly, kCGNullWindowID) as? [[String: Any]]
-        else { hide(); return }
-        func locate(_ position: CGPoint) -> WidgetBounds? {
-            let hit = NSWindow.windowNumber(at: position, belowWindowWithWindowNumber: 0)
-            if connecting { Logger().notice("AMW widget click received, hit=\(hit, privacy: .public)") }
-            return WidgetBounds.locate(at: position, windows: windows, screenTop: screen.frame.maxY,
-                owner: Int(host.processIdentifier), panel: panel.windowNumber, hit: hit,
-                connected: connected, connecting: connecting)
+    }
+
+    private func showControls(in frame: CGRect) {
+        if panel.frame != frame { panel.setFrame(frame, display: true) }
+        let entering = !panel.isVisible
+        guard entering || showingCover || fadeID != nil else { return }
+        draw()
+        if entering {
+            panel.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
+            panel.orderFrontRegardless()
         }
-        guard let widget = locate(point) else {
-            let center = CGPoint(x: panel.frame.midX, y: panel.frame.midY)
-            if panel.isVisible, !panel.frame.contains(point),
-               let underlying = locate(center), underlying.id == connected, underlying.frame == panel.frame {
-                if handoff.needsCover(now: uptime) {
-                    if !showingCover && fadeID == nil { displayCover() }
-                } else { fadeOut() }
-            } else { hide() }
-            return
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0.16
+            panel.animator().alphaValue = 1
         }
-        if connected != widget.id {
-            connected = widget.id
-            Logger().notice("AMW widget linked: \(widget.id, privacy: .public)")
-            UserDefaults.standard.set(host.launchDate, forKey: "hostLaunch")
-            UserDefaults.standard.set(widget.id, forKey: "widgetWindow")
-        }
-        if panel.frame != widget.frame { panel.setFrame(widget.frame, display: true) }
-        if !panel.isVisible || showingCover || fadeID != nil {
-            let entering = !panel.isVisible
-            draw()
-            if entering {
-                panel.alphaValue = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 1 : 0
-                panel.orderFrontRegardless()
-            }
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.16
-                panel.animator().alphaValue = 1
-            }
-            Logger().notice("AMW controls shown")
-        }
+        Logger().notice("AMW controls shown")
     }
 
     private func fadeOut() {
