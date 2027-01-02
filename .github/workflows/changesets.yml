@@ -1,0 +1,63 @@
+name: AMW release PR
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: amw-changesets-main
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Create or update release PR
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: package.json
+      - run: bun install --frozen-lockfile --ignore-scripts
+      - name: Check for a superseded push
+        id: source
+        run: |
+          if [[ "$(git rev-parse origin/main)" == "$GITHUB_SHA" ]]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v2.2.0
+        id: changesets
+        if: steps.source.outputs.current == 'true'
+        with:
+          commit-message: 'chore: AMW 릴리스 버전과 변경 내역 갱신'
+          pr-title: 'AMW 릴리스'
+          create-github-releases: false
+          push-git-tags: false
+      - name: Show the macOS release notes instead of npm instructions
+        if: steps.changesets.outputs.pr-number != ''
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          PR_NUMBER: ${{ steps.changesets.outputs.pr-number }}
+        with:
+          script: |
+            const { execFileSync } = require('node:child_process')
+            const version = execFileSync('bash', ['Tools/version.sh'], { encoding: 'utf8' }).trim()
+            const notes = execFileSync('bash', ['Tools/release-notes.sh'], { encoding: 'utf8' }).trim()
+            await github.rest.pulls.update({
+              ...context.repo,
+              pull_number: Number(process.env.PR_NUMBER),
+              title: `release: AMW v${version}`,
+              body: `이 PR을 머지하면 GitHub Releases에 Apple Silicon용 DMG와 업데이트 피드가 게시됩니다.\n\n${notes}`
+            })
